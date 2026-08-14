@@ -41,12 +41,15 @@ if ($disk.BusType -ne 'USB') {
 
 Write-Host "Target: Disk $DiskNumber - $($disk.FriendlyName) ($([math]::Round($disk.Size / 1GB, 1)) GB)"
 
-Write-Host "Dismounting existing volumes on disk $DiskNumber..."
-Get-Partition -DiskNumber $DiskNumber -ErrorAction SilentlyContinue | ForEach-Object {
-    if ($_.DriveLetter) {
-        try { Dismount-Volume -DriveLetter $_.DriveLetter -ErrorAction Stop } catch { Write-Warning $_ }
-    }
+Write-Host "Clearing existing partitions/volumes on disk $DiskNumber (releases file-system locks)..."
+$diskpartScript = New-TemporaryFile
+Set-Content -LiteralPath $diskpartScript -Value @("select disk $DiskNumber", "clean") -Encoding ASCII
+$diskpartOutput = & diskpart.exe /s $diskpartScript.FullName
+Remove-Item -LiteralPath $diskpartScript -Force
+if ($LASTEXITCODE -ne 0) {
+    throw "diskpart failed to clean disk $DiskNumber (exit $LASTEXITCODE):`n$diskpartOutput"
 }
+Start-Sleep -Seconds 1
 
 $physicalPath = "\\.\PhysicalDrive$DiskNumber"
 $bufferSize = 4MB
